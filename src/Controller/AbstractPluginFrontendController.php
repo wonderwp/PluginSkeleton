@@ -48,13 +48,44 @@ abstract class AbstractPluginFrontendController
      */
     public function handleShortCode(array $attributes = [])
     {
-        if (!empty($attributes['action']) && method_exists($this, $attributes['action'] . 'Action')) {
-            $actionName = $attributes['action'];
-        } else {
-            $actionName = 'default';
+        $requested  = isset($attributes['action']) && is_string($attributes['action']) ? $attributes['action'] : '';
+        $actionName = $this->resolveShortcodeAction($requested) ?? 'default';
+        $filtered   = apply_filters('frontendController.handleShortcode.actionName', $actionName, $this, $attributes);
+        $method     = (is_string($filtered) ? $this->resolveShortcodeAction($filtered) : null) ?? 'default';
+
+        return $this->{$method . 'Action'}($attributes);
+    }
+
+    /**
+     * Shortcode attributes are written by any user able to edit a post (Contributors included).
+     * Only public, non-static "<name>Action" methods are reachable, and getShortcodeActions() can
+     * narrow them further (route-only actions, for instance).
+     */
+    protected function resolveShortcodeAction(string $action): ?string
+    {
+        if ($action === '' || !preg_match('/^[A-Za-z][A-Za-z0-9_]*\z/', $action)) {
+            return null;
         }
-        $actionName = apply_filters('frontendController.handleShortcode.actionName', $actionName, $this, $attributes);
-        return call_user_func_array([$this, $actionName . 'Action'], [$attributes]);
+        if (!ShortcodeActionVisibility::isPubliclyCallable($this, $action . 'Action')) {
+            return null;
+        }
+        $allowed = $this->getShortcodeActions();
+        if ($allowed !== null && !in_array($action, $allowed, true)) {
+            return null;
+        }
+
+        return $action;
+    }
+
+    /**
+     * Actions a shortcode may call. Null (default): every public "<name>Action" method.
+     * Return an explicit list to keep route-only actions out of shortcodes.
+     *
+     * @return string[]|null
+     */
+    protected function getShortcodeActions(): ?array
+    {
+        return null;
     }
 
     /**
