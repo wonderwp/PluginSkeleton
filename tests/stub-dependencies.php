@@ -290,7 +290,9 @@ namespace {
     if (!function_exists('wp_kses_post')) {
         function wp_kses_post($text)
         {
-            return $text;
+            // Rough approximation of core's wp_kses_post(): strips <script> (and its content), keeps
+            // other markup, which is enough to exercise the SKEL-005 fix in a Unit test.
+            return (string) preg_replace('#<script\b[^>]*>.*?</script>#is', '', (string) $text);
         }
     }
 

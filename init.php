@@ -24,7 +24,7 @@ function wwp_register_render_block_theme_post_content($post)
 
     //Modify the page html title
     add_filter('pre_get_document_title', function ($title) use ($post) {
-        return $post->post_title . ' - ' . get_bloginfo('name');
+        return esc_html(wp_strip_all_tags($post->post_title) . ' - ' . get_bloginfo('name'));
     }, 10, 1);
 
     return $post;
@@ -45,7 +45,7 @@ if (!function_exists('wwp_prerender_block_theme_post_title')) {
     function wwp_prerender_block_theme_post_title($pre_render, $parsed_block, $post)
     {
         if ($parsed_block['blockName'] === 'core/post-title') {
-            $pre_render = '<h1 class="wp-block-post-title">'.$post->post_title.'</h1>';
+            $pre_render = '<h1 class="wp-block-post-title">' . esc_html($post->post_title) . '</h1>';
         }
 
         return $pre_render;
@@ -56,7 +56,7 @@ if (!function_exists('wwp_prerender_block_theme_post_excerpt')) {
     function wwp_prerender_block_theme_post_excerpt($pre_render, $parsed_block, $post)
     {
         if ($parsed_block['blockName'] === 'core/post-excerpt') {
-            $pre_render = $post->post_excerpt;
+            $pre_render = wp_kses_post($post->post_excerpt);
         }
 
         return $pre_render;
