@@ -13,8 +13,6 @@ use WonderWp\Component\HttpFoundation\Request;
 use WonderWp\Component\PluginSkeleton\Exception\ControllerNotFoundException;
 use WonderWp\Component\PluginSkeleton\Exception\ServiceNotFoundException;
 use WonderWp\Component\Routing\Route\RouteServiceInterface;
-use WonderWp\Component\Search\Engine\SearchEngineInterface;
-use WonderWp\Component\Search\Service\SearchServiceInterface;
 use WonderWp\Component\Service\ServiceInterface;
 use WonderWp\Component\Shortcode\ShortcodeServiceInterface;
 use WonderWp\Component\Task\TaskServiceInterface;

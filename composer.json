@@ -27,7 +27,6 @@
     "wonderwp/mailing": "dev-feature/php_8",
     "wonderwp/notification": "dev-feature/php_8",
     "wonderwp/routing": "dev-feature/php_8",
-    "wonderwp/search": "dev-feature/php_8",
     "wonderwp/service": "dev-feature/php_8",
     "wonderwp/shortcode": "dev-feature/php_8",
     "wonderwp/task": "dev-feature/php_8"
