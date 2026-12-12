@@ -1,4 +1,7 @@
 <?php
+
+defined('ABSPATH') || exit;
+
 add_filter('wwp.fe_controller.renderPage', 'wwp_register_render_block_theme_post_content');
 function wwp_register_render_block_theme_post_content($post)
 {

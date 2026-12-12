@@ -146,6 +146,13 @@ namespace WonderWp\Component\HttpFoundation {
 }
 
 namespace {
+    // Unit tests simulate a WordPress-loaded process: they are a legitimate caller of init.php,
+    // unlike a direct HTTP request to vendor/ (SKEL-011), which is tested separately, in a real
+    // subprocess with no bootstrap loaded (see DirectFileAccessTest).
+    if (!defined('ABSPATH')) {
+        define('ABSPATH', sys_get_temp_dir() . '/wwp-test-abspath/');
+    }
+
     if (!function_exists('do_action')) {
         function do_action($hook, ...$args)
         {
