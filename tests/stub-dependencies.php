@@ -139,11 +139,8 @@ namespace WonderWp\Component\HttpFoundation {
                 $this->realMethod = $method;
             }
 
-            /** @deprecated kept only so legacy call sites in tests do not fatal */
-            public function get(string $key, $default = null)
-            {
-                return $this->query->get($key, $this->request->get($key, $default));
-            }
+            // No get(): the fixed code reads ->query / ->request directly (SKEL-008). A remaining
+            // call to the removed Request::get() API fatals here instead of passing silently.
         }
     }
 }

@@ -132,8 +132,9 @@ abstract class AbstractListTable extends \WP_List_Table
     public function extra_tablenav($which, $showAdd = true, $givenEditParams = [])
     {
         $request           = $this->request;
+        $page              = $request->query->all()['page'] ?? '';
         $defaultPageParams = [
-            'page'   => $request->get('page'),
+            'page' => is_string($page) ? $page : '',
         ];
 
         if ($which === 'top') {
@@ -143,7 +144,7 @@ abstract class AbstractListTable extends \WP_List_Table
                     <div class="filter-items wwp-bo-filters-form">
                         ' . $filtersView . '
                     </div>
-                    <a href="' . admin_url('/admin.php?' . http_build_query($defaultPageParams)) . '" title="' . __('Clear Filters') . '" class="clear-filters">&times;</a>
+                    <a href="' . esc_url(admin_url('/admin.php?' . http_build_query($defaultPageParams))) . '" title="' . esc_attr__('Clear Filters') . '" class="clear-filters">&times;</a>
                 </div>';
             }
         }
@@ -153,7 +154,7 @@ abstract class AbstractListTable extends \WP_List_Table
             $defaultEditParams['action'] = 'edit';
             $editParams                  = array_merge_recursive_distinct($defaultEditParams, $givenEditParams);
             $editPage                    = admin_url('/admin.php?' . http_build_query($editParams));
-            $addBtn                      = '<a href="' . $editPage . '" class="button action noewpaddrecordbtn">' . esc_html_x('Add New', 'link') . '</a>';
+            $addBtn                      = '<a href="' . esc_url($editPage) . '" class="button action noewpaddrecordbtn">' . esc_html_x('Add New', 'link') . '</a>';
             echo $addBtn;
         }
 
@@ -173,7 +174,8 @@ abstract class AbstractListTable extends \WP_List_Table
     }
 
     /**
-     * The default action to perform if nothing is prepared
+     * Default cell renderer: the value is always escaped (esc_html). A column that must output HTML
+     * (a link, an image, stored markup) defines its own column_<name>($item) method and escapes there.
      *
      * @param object $item
      * @param string $column_name
@@ -181,7 +183,7 @@ abstract class AbstractListTable extends \WP_List_Table
     public function column_default($item, $column_name)
     {
         $val = $this->getItemVal($item, $column_name);
-        echo $this->formatVal($val);
+        echo esc_html((string) $this->formatVal($val));
     }
 
     /**
@@ -206,7 +208,7 @@ abstract class AbstractListTable extends \WP_List_Table
         if (is_string($val)) {
             $val = stripslashes($val);
             if (!preg_match('!!u', $val)) {
-                $val = utf8_encode($val);
+                $val = mb_convert_encoding($val, 'UTF-8', 'ISO-8859-1');
             }
         }
 
@@ -225,10 +227,10 @@ abstract class AbstractListTable extends \WP_List_Table
         }
 
         if (is_array($val) || is_object($val)) {
-            return json_encode($val);
+            return (string) wp_json_encode($val);
         }
 
-        return $val;
+        return is_scalar($val) ? (string) $val : '';
     }
 
     /**
