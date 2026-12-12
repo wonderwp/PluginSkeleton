@@ -328,6 +328,33 @@ namespace {
         }
     }
 
+    if (!function_exists('urlencode_deep')) {
+        function urlencode_deep($value)
+        {
+            if (is_array($value)) {
+                return array_map('urlencode_deep', $value);
+            }
+
+            return urlencode((string) $value);
+        }
+    }
+
+    if (!function_exists('add_query_arg')) {
+        function add_query_arg($args, $url)
+        {
+            $sep = strpos($url, '?') === false ? '?' : '&';
+
+            return $url . $sep . http_build_query($args);
+        }
+    }
+
+    if (!function_exists('get_admin_page_title')) {
+        function get_admin_page_title()
+        {
+            return 'Test Admin Page';
+        }
+    }
+
     if (!function_exists('get_stylesheet_directory')) {
         function get_stylesheet_directory()
         {

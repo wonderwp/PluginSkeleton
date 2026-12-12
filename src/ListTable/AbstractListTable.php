@@ -118,6 +118,12 @@ abstract class AbstractListTable extends \WP_List_Table
         return $actions;
     }
 
+    /** Nonce action of the bulk actions form, as printed by WP_List_Table::display_tablenav(). */
+    public function getBulkNonceAction(): string
+    {
+        return 'bulk-' . $this->_args['plural'];
+    }
+
     /**
      * @param string $which
      * @param bool   $showAdd

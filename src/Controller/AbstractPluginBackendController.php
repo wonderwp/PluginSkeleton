@@ -6,6 +6,7 @@ use WonderWp\Component\DependencyInjection\Container;
 use WonderWp\Component\HttpFoundation\Request;
 use WonderWp\Component\Notification\AdminNotification;
 use WonderWp\Component\PluginSkeleton\Exception\MethodNotFoundException;
+use WonderWp\Component\PluginSkeleton\Exception\ServiceNotFoundException;
 use WonderWp\Component\PluginSkeleton\ListTable\AbstractListTable;
 use WonderWp\Component\PluginSkeleton\ManagerInterface;
 use WonderWp\Component\Service\ServiceInterface;
@@ -30,16 +31,19 @@ abstract class AbstractPluginBackendController
      */
     public function getRoute()
     {
-        $request = Request::getInstance();
-        $action  = $request->get('action');
+        // The admin route is always in the URL (links, the GET list form, and the action URL of POST
+        // forms): Request::get() mixed query string and POST body, which blurred "GET = display" and
+        // is deprecated since symfony/http-foundation 7.4 anyway.
+        $query  = Request::getInstance()->query->all();
+        $action = $query['action'] ?? null;
 
-        if ($action !== null && $action !== '-1') {
+        if (is_string($action) && $action !== '' && $action !== '-1') {
             return $action;
         }
 
-        $tabIndex = $request->get('tab', 1);
+        $tabIndex = $query['tab'] ?? 1;
         $tabs     = $this->getTabs();
-        if (array_key_exists($tabIndex, $tabs) && is_array($tabs[$tabIndex]) && array_key_exists('action', $tabs[$tabIndex])) {
+        if ((is_int($tabIndex) || is_string($tabIndex)) && isset($tabs[$tabIndex]) && is_array($tabs[$tabIndex]) && isset($tabs[$tabIndex]['action'])) {
             return $tabs[$tabIndex]['action'];
         }
 
@@ -78,8 +82,14 @@ abstract class AbstractPluginBackendController
      */
     public function route()
     {
-        $action = $this->getRoute();
-        $this->execRoute($action);
+        try {
+            $this->execRoute($this->getRoute());
+        } catch (MethodNotFoundException $e) {
+            if (defined('WP_DEBUG') && WP_DEBUG) {
+                error_log(sprintf('[wonderwp] unknown admin action on %s', static::class));
+            }
+            wp_die(esc_html__('Unknown action.'), '', ['response' => 404]);
+        }
     }
 
     /**
@@ -89,13 +99,123 @@ abstract class AbstractPluginBackendController
      */
     public function execRoute($action)
     {
-        $action .= 'Action';
-
-        if (method_exists($this, $action)) {
-            call_user_func([$this, $action]);
-        } else {
-            throw new MethodNotFoundException("Method $action not found on this controller (" . get_called_class() . ")");
+        $action = is_string($action) ? $action : '';
+        $method = $this->resolveActionMethod($action);
+        if ($method === null) {
+            throw new MethodNotFoundException(sprintf('Unknown admin action on %s.', static::class));
         }
+        if (!$this->isReadOnlyRequest($action) && !$this->verifyActionNonce($action)) {
+            wp_die(esc_html__('The link you followed has expired.'), '', ['response' => 403]);
+
+            return;
+        }
+        $capability = $this->getActionCapability($action);
+        if ($capability !== null && !current_user_can($capability)) {
+            wp_die(esc_html__('Sorry, you are not allowed to access this page.'), '', ['response' => 403]);
+
+            return;
+        }
+
+        $this->{$method}();
+    }
+
+    /**
+     * "<action>Action" must be a public, non-static method, matched with its exact case (PHP method
+     * names are case-insensitive, which would otherwise let "?action=DELETE" bypass a deny list
+     * written by a project for "delete").
+     */
+    protected function resolveActionMethod(string $action): ?string
+    {
+        if (!preg_match('/^[A-Za-z][A-Za-z0-9_]*\z/', $action) || !method_exists($this, $action . 'Action')) {
+            return null;
+        }
+        $reflection = new \ReflectionMethod($this, $action . 'Action');
+        if (!$reflection->isPublic() || $reflection->isStatic() || $reflection->getName() !== $action . 'Action') {
+            return null;
+        }
+
+        return $reflection->getName();
+    }
+
+    /**
+     * Capability required by an action, on top of the menu capability already checked by WordPress
+     * before route() runs. Null (default): the menu capability is enough.
+     */
+    protected function getActionCapability(string $action): ?string
+    {
+        return null;
+    }
+
+    /**
+     * Actions that only display something: reachable by a plain GET link without a nonce. Every
+     * other action, and every POST, must carry a nonce: getActionUrl() for links, getActionNonceField()
+     * for forms, or the list table "bulk-<plural>" nonce for bulk actions.
+     *
+     * @return string[]
+     */
+    protected function getReadOnlyActions(): array
+    {
+        $actions = ['default', 'list', $this->getDefaultRoute()];
+        foreach ($this->getTabs() as $tab) {
+            if (is_array($tab) && isset($tab['action']) && is_string($tab['action'])) {
+                $actions[] = $tab['action'];
+            }
+        }
+
+        return $actions;
+    }
+
+    protected function isReadOnlyRequest(string $action): bool
+    {
+        // getRealMethod(): an X-HTTP-Method-Override header must not turn a POST into a GET.
+        return Request::getInstance()->getRealMethod() === 'GET' && in_array($action, $this->getReadOnlyActions(), true);
+    }
+
+    public function getActionNonceName(string $action): string
+    {
+        return 'wwp_admin_' . $this->manager->getConfig('prefix') . '_' . $action;
+    }
+
+    /** Admin URL of an action, nonce included, HTML-escaped (wp_nonce_url): print it as is in an href. */
+    public function getActionUrl(string $action, array $args = []): string
+    {
+        $page = Request::getInstance()->query->all()['page'] ?? '';
+        $url  = add_query_arg(urlencode_deep(array_merge(['page' => is_string($page) ? $page : '', 'action' => $action], $args)), admin_url('admin.php'));
+
+        return wp_nonce_url($url, $this->getActionNonceName($action));
+    }
+
+    /** Hidden nonce field to print in every form that posts to this controller. */
+    public function getActionNonceField(string $action): string
+    {
+        return wp_nonce_field($this->getActionNonceName($action), '_wpnonce', true, false);
+    }
+
+    protected function verifyActionNonce(string $action): bool
+    {
+        $request = Request::getInstance();
+        $nonce   = $request->request->all()['_wpnonce'] ?? $request->query->all()['_wpnonce'] ?? null;
+        if (!is_string($nonce) || $nonce === '') {
+            return false;
+        }
+
+        $accepted = [$this->getActionNonceName($action)];
+        try {
+            $listTable = $this->getListTableInstance();
+        } catch (ServiceNotFoundException $e) {
+            $listTable = null;
+        }
+        if ($listTable instanceof AbstractListTable && array_key_exists($action, $listTable->get_bulk_actions())) {
+            $accepted[] = $listTable->getBulkNonceAction();
+        }
+
+        foreach ($accepted as $nonceAction) {
+            if (wp_verify_nonce($nonce, $nonceAction) !== false) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -157,11 +277,16 @@ abstract class AbstractPluginBackendController
     }
 
     /**
+     * @deprecated Never used by the framework: the real access control is the capability given to
+     *             add_menu_page() (manager config "plugin.capability"), checked by WordPress itself
+     *             before route() runs. Use getActionCapability() for a per-action check on top of it.
      * @return string
      */
     public function getMinCapability()
     {
-        return 'read';
+        _deprecated_function(__METHOD__, '2.0.0', static::class . '::getActionCapability');
+
+        return 'manage_options';
     }
 
     /**
