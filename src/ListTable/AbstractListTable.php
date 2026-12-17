@@ -132,6 +132,8 @@ abstract class AbstractListTable extends \WP_List_Table
     public function extra_tablenav($which, $showAdd = true, $givenEditParams = [])
     {
         $request           = $this->request;
+        // 'page' here is the admin menu slug from `?page=...` (e.g. 'wwp-demo'), used to rebuild this
+        // screen's own URL below — not a WordPress Page post, so get_page()/get_post() does not apply.
         $page              = $request->query->all()['page'] ?? '';
         $defaultPageParams = [
             'page' => is_string($page) ? $page : '',
