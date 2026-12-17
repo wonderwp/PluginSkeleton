@@ -55,9 +55,14 @@ abstract class AbstractPluginManager extends AbstractManager
         $this->setConfig('version', $this->getVersion());
 
         // Other
-        $templatePath = $container->offsetExists('wwp.path.templates.frags') ? $container['wwp.path.templates.frags'] : '/';
-        foreach (['header', 'list', 'edit', 'tabs', 'options', 'content', 'footer'] as $frag) {
-            $container["{$prefix}.wwp.path.templates.frags.{$frag}"] = "{$templatePath}/t_{$frag}.php";
+        // Without the framework templates folder, declare nothing: the admin views then fail with an
+        // explicit "Identifier is not defined" error instead of silently including files from the
+        // filesystem root (`//t_list.php`).
+        if ($container->offsetExists('wwp.path.templates.frags')) {
+            $templatePath = rtrim((string) $container['wwp.path.templates.frags'], '/');
+            foreach (['header', 'list', 'edit', 'tabs', 'options', 'content', 'footer'] as $frag) {
+                $container["{$prefix}.wwp.path.templates.frags.{$frag}"] = "{$templatePath}/t_{$frag}.php";
+            }
         }
 
         $container[$prefix . '.Manager'] = $this;

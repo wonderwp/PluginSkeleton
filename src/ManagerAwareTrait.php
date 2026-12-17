@@ -7,12 +7,21 @@ trait ManagerAwareTrait
     /** @var  AbstractManager */
     protected $manager;
 
-    /**
-     * @return mixed
-     */
     public function getManager(): ManagerInterface
     {
+        if (!$this->manager instanceof ManagerInterface) {
+            throw new \LogicException(sprintf(
+                '%s has no manager. Register it with $manager->addService() (the manager injects itself) or call setManager() before getManager().',
+                static::class
+            ));
+        }
+
         return $this->manager;
+    }
+
+    public function hasManager(): bool
+    {
+        return $this->manager instanceof ManagerInterface;
     }
 
     /**

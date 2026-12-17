@@ -48,13 +48,44 @@ abstract class AbstractPluginFrontendController
      */
     public function handleShortCode(array $attributes = [])
     {
-        if (!empty($attributes['action']) && method_exists($this, $attributes['action'] . 'Action')) {
-            $actionName = $attributes['action'];
-        } else {
-            $actionName = 'default';
+        $requested  = isset($attributes['action']) && is_string($attributes['action']) ? $attributes['action'] : '';
+        $actionName = $this->resolveShortcodeAction($requested) ?? 'default';
+        $filtered   = apply_filters('frontendController.handleShortcode.actionName', $actionName, $this, $attributes);
+        $method     = (is_string($filtered) ? $this->resolveShortcodeAction($filtered) : null) ?? 'default';
+
+        return $this->{$method . 'Action'}($attributes);
+    }
+
+    /**
+     * Shortcode attributes are written by any user able to edit a post (Contributors included).
+     * Only public, non-static "<name>Action" methods are reachable, and getShortcodeActions() can
+     * narrow them further (route-only actions, for instance).
+     */
+    protected function resolveShortcodeAction(string $action): ?string
+    {
+        if ($action === '' || !preg_match('/^[A-Za-z][A-Za-z0-9_]*\z/', $action)) {
+            return null;
         }
-        $actionName = apply_filters('frontendController.handleShortcode.actionName', $actionName, $this, $attributes);
-        return call_user_func_array([$this, $actionName . 'Action'], [$attributes]);
+        if (!ShortcodeActionVisibility::isPubliclyCallable($this, $action . 'Action')) {
+            return null;
+        }
+        $allowed = $this->getShortcodeActions();
+        if ($allowed !== null && !in_array($action, $allowed, true)) {
+            return null;
+        }
+
+        return $action;
+    }
+
+    /**
+     * Actions a shortcode may call. Null (default): every public "<name>Action" method.
+     * Return an explicit list to keep route-only actions out of shortcodes.
+     *
+     * @return string[]|null
+     */
+    protected function getShortcodeActions(): ?array
+    {
+        return null;
     }
 
     /**
@@ -114,6 +145,14 @@ abstract class AbstractPluginFrontendController
     }
 
     /**
+     * Renders public/views/<viewName>.php from the plugin root (or its theme override).
+     *
+     * Security contract: $viewName may come from a shortcode attribute ("vue"), i.e. from any user able
+     * to edit a post. locateView() only returns a file confined, by real path, to the plugin's own
+     * public/views/ directory (or its theme override); any other candidate yields "" here.
+     * $params are extracted as variables, never overwriting $viewFile, $viewName, $params or $this.
+     * Views must escape every value they print (esc_html, esc_attr, esc_url).
+     *
      * @param string $viewName
      * @param array $params
      *
@@ -125,15 +164,15 @@ abstract class AbstractPluginFrontendController
 
         $viewFile = $this->locateView($viewName);
 
-        if (file_exists($viewFile)) {
+        if ($viewFile !== '' && is_file($viewFile)) {
             ob_start();
             // Spread attributes
-            extract($params);
+            extract($params, EXTR_SKIP);
             include $viewFile;
 
             $viewContent = ob_get_clean();
         } else {
-            throw new ViewNotFoundException("View $viewName not found. Tried locating at " . $viewFile);
+            throw new ViewNotFoundException(sprintf('View not found in %s.', static::class));
         }
 
         return apply_filters('wwp.fe_controller.renderView', $viewContent, $viewName, $params);
@@ -146,13 +185,46 @@ abstract class AbstractPluginFrontendController
         $viewFile = '';
 
         if (!empty($pluginRoot)) {
-            $viewFile = get_plugin_file($pluginRoot, DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . 'views' . DIRECTORY_SEPARATOR . $viewName . '.php');
-            if (!file_exists($viewFile)) {
-                $viewFile = $pluginRoot . '/public/views/' . $viewName . '.php';
+            $candidate = get_plugin_file($pluginRoot, DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . 'views' . DIRECTORY_SEPARATOR . $viewName . '.php');
+            if (!file_exists($candidate)) {
+                $candidate = $pluginRoot . '/public/views/' . $viewName . '.php';
+            }
+
+            if ($this->isWithinViewsRoot($candidate, $pluginRoot)) {
+                $viewFile = $candidate;
             }
         }
 
         return $viewFile;
+    }
+
+    /**
+     * Confines $candidate to the plugin's own public/views/ directory, or its theme override, by real
+     * path: rejects "..", stream wrappers (php://...) and anything realpath() cannot resolve. No
+     * character whitelist on $viewName: accents, spaces, etc. stay allowed in a view name.
+     */
+    private function isWithinViewsRoot(string $candidate, string $pluginRoot): bool
+    {
+        $real = realpath($candidate);
+        if ($real === false) {
+            return false;
+        }
+
+        $frags            = explode(DIRECTORY_SEPARATOR, trim($pluginRoot, DIRECTORY_SEPARATOR));
+        $pluginFolderName = end($frags);
+
+        $allowedRoots = [
+            realpath($pluginRoot . '/public/views'),
+            realpath(get_stylesheet_directory() . '/plugins/' . $pluginFolderName . '/public/views'),
+        ];
+
+        foreach ($allowedRoots as $root) {
+            if ($root !== false && strncmp($real, $root . DIRECTORY_SEPARATOR, strlen($root) + 1) === 0) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

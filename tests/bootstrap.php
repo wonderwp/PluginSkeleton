@@ -2,6 +2,10 @@
 
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli') {
+    exit;
+}
+
 $candidates = [
     dirname(__DIR__, 3) . '/autoload.php',
     dirname(__DIR__) . '/vendor/autoload.php',
